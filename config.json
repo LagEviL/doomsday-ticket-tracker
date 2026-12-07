@@ -1,0 +1,21 @@
+{
+  "ntfy": {
+    "server": "https://ntfy.sh",
+    "topic": "set-via-github-secret",
+    "priority": "urgent"
+  },
+  "movie_keywords": [
+    "doomsday"
+  ],
+  "format_keywords": [],
+  "target_dates": [],
+  "poll_interval_seconds": 45,
+  "jitter_seconds": 10,
+  "state_file": "seen_shows.json",
+  "theatres": [
+    {
+      "name": "V Celluloids V EPIQ (Sullurpeta)",
+      "url": "https://www.district.in/movies/v-celluloids-v-epiq-psr-nellore-sullurpeta-CD18460"
+    }
+  ]
+}

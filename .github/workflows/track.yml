@@ -1,0 +1,54 @@
+name: District Ticket Tracker
+
+on:
+  schedule:
+    # Runs roughly every 5 minutes (use a public repo for unlimited free minutes,
+    # and store your private topic in GitHub Secrets -> NTFY_TOPIC).
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      test_notify:
+        description: "Send a test ntfy mobile alert in addition to checking District"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ticket-tracker
+  cancel-in-progress: false
+
+jobs:
+  check-tickets:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Send test notification (when manually requested)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.test_notify }}
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python tracker.py --test-notify
+
+      - name: Check V Celluloids V EPIQ
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python tracker.py --once
+
+      - name: Save notified show state if changed
+        run: |
+          if [[ -n "$(git status --porcelain seen_shows.json)" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add seen_shows.json
+            git commit -m "chore: update seen_shows.json [skip ci]"
+            git push
+          fi

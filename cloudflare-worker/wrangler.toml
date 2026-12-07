@@ -1,0 +1,21 @@
+name = "doomsday-ticket-tracker"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+NTFY_SERVER = "https://ntfy.sh"
+NTFY_PRIORITY = "urgent"
+MOVIE_KEYWORDS = "doomsday"
+FORMAT_KEYWORDS = ""
+TARGET_DATES = ""
+THEATRE_NAME = "V Celluloids V EPIQ (Sullurpeta)"
+THEATRE_URL = "https://www.district.in/movies/v-celluloids-v-epiq-psr-nellore-sullurpeta-CD18460"
+
+# Create with: npx wrangler kv namespace create SEEN_KV
+# Then paste the returned id below before running `npx wrangler deploy`:
+[[kv_namespaces]]
+binding = "SEEN_KV"
+id = "3e8a15588abe44d4b403750527b60bc7"
