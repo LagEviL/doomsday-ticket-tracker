@@ -1,6 +1,13 @@
 name: District Ticket Tracker
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - tracker.py
+      - config.json
+      - tests/**
+      - .github/workflows/track.yml
   schedule:
     # Runs roughly every 5 minutes (use a public repo for unlimited free minutes,
     # and store your private topic in GitHub Secrets -> NTFY_TOPIC).
@@ -23,8 +30,10 @@ concurrency:
 jobs:
   check-tickets:
     runs-on: ubuntu-latest
+    timeout-minutes: 4
     steps:
       - name: Checkout repository
+        id: checkout
         uses: actions/checkout@v4
 
       - name: Set up Python
@@ -32,18 +41,24 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Run regression tests after code changes
+        if: ${{ github.event_name == 'push' }}
+        run: python -m unittest discover -s tests -v
+
       - name: Send test notification (when manually requested)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.test_notify }}
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: python tracker.py --test-notify
 
-      - name: Check V Celluloids V EPIQ
+      - name: Check configured theatres and discover PVR XB Mall
+        id: track
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: python tracker.py --once
 
       - name: Save notified show state if changed
+        if: ${{ always() && steps.checkout.outcome == 'success' && steps.track.outcome != 'skipped' }}
         run: |
           if [[ -n "$(git status --porcelain seen_shows.json)" ]]; then
             git config user.name "github-actions[bot]"

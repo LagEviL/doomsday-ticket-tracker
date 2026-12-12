@@ -3,3 +3,5 @@ __pycache__/
 cloudflare-worker/node_modules/
 cloudflare-worker/.wrangler/
 .dev.vars
+.venv/
+.diagnostics/

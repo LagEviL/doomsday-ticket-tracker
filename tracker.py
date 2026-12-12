@@ -16,6 +16,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -42,12 +43,30 @@ DEFAULT_HEADERS = {
     "Pragma": "no-cache",
 }
 
+API_BASE = "https://api.edition.in/gw/consumer/movies"
+API_QUERY = {
+    "version": "3",
+    "site_id": "1",
+    "channel": "ANDROIDAPPINSIDER",
+    "child_site_id": "1",
+    "platform": "district",
+}
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
 log = logging.getLogger("ticket-tracker")
+
+
+class CheckCycleError(RuntimeError):
+    """A check was incomplete; an empty result must not be reported as success."""
+
+
+def validate_ntfy_topic(topic: str) -> None:
+    if not isinstance(topic, str) or topic.strip() in {"", "set-via-github-secret"}:
+        raise ValueError("Set the NTFY_TOPIC secret or configure a real ntfy topic before monitoring")
 
 
 def load_config(config_path: Path) -> dict[str, Any]:
@@ -89,14 +108,126 @@ def save_seen_state(state_path: Path, seen: dict[str, dict[str, Any]]) -> None:
     tmp_path.replace(state_path)
 
 
-def fetch_html(url: str, timeout: int = 20) -> str:
+def fetch_html(
+    url: str, timeout: int = 20, headers: dict[str, str] | None = None
+) -> str:
     """Fetch a page as UTF-8 HTML, transparently handling gzip encoding."""
-    req = urllib.request.Request(url, headers=DEFAULT_HEADERS)
+    req = urllib.request.Request(url, headers=headers or DEFAULT_HEADERS)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         raw = resp.read()
         if resp.headers.get("Content-Encoding", "").lower() == "gzip":
             raw = gzip.decompress(raw)
         return raw.decode("utf-8", errors="replace")
+
+
+def fetch_api(path: str, params: dict[str, str], timeout: int = 20) -> dict[str, Any]:
+    """Read the anonymous cinema API used by District's website.
+
+    The public API host works from GitHub runners where the HTML host returns 403.
+    Guest IDs are generated locally, just as the logged-out website generates them;
+    no account token or login is used.
+    """
+    url = f"{API_BASE}/{path}?{urllib.parse.urlencode({**API_QUERY, **params})}"
+    headers = {
+        **DEFAULT_HEADERS,
+        "Accept": "application/json",
+        "api_source": "district",
+        "x-app-type": "ed_web",
+        "x-request-id": str(uuid.uuid4()),
+        "x-guest-token": f"{int(time.time() * 1000)}_{uuid.uuid4().hex}",
+    }
+    for attempt in range(3):
+        try:
+            data = json.loads(fetch_html(url, timeout=timeout, headers=headers))
+            if not isinstance(data, dict) or data.get("error"):
+                raise ValueError(f"Invalid District API response for {path}")
+            return data
+        except urllib.error.HTTPError as exc:
+            if exc.code not in {429, 500, 502, 503, 504} or attempt == 2:
+                raise
+        except (urllib.error.URLError, TimeoutError):
+            if attempt == 2:
+                raise
+        time.sleep(2 ** attempt)
+    raise RuntimeError("District request retries exhausted")
+
+
+def parse_api_sessions(
+    payload: dict[str, Any], cinema_id: str
+) -> tuple[list[str], list[dict[str, Any]]]:
+    """Join raw API sessions to movie titles via their language/format group IDs."""
+    meta = payload.get("meta") or {}
+    data = payload.get("data") or {}
+    page_data = payload.get("pageData") or {}
+    if str((meta.get("cinema") or {}).get("id")) != cinema_id:
+        raise ValueError("District returned missing or mismatched cinema metadata")
+    movies = meta.get("groupedMovies")
+    sessions = page_data.get("sessions")
+    dates = data.get("sessionDates")
+    if not isinstance(movies, list) or not isinstance(sessions, list) or not isinstance(dates, list):
+        raise ValueError("District API showtime structure is missing or has changed")
+
+    movie_groups: dict[str, tuple[str, str]] = {}
+    for movie in movies:
+        title = movie.get("label") or movie.get("name")
+        if not title:
+            raise ValueError("District returned a movie without a title")
+        for group in movie.get("languageFormatGroups") or []:
+            key = str(group.get("fmtGrpId") or "").lower()
+            if key:
+                movie_groups[key] = (title, group.get("lang") or "")
+
+    arranged: dict[str, dict[str, Any]] = {}
+    for session in sessions:
+        group_id = str(session.get("fid") or session.get("mcd") or "").lower()
+        movie_info = movie_groups.get(group_id)
+        if movie_info is None:
+            raise ValueError(f"District session has no matching movie metadata: {group_id}")
+        title, language = movie_info
+        block = arranged.setdefault(title, {"entityName": title, "sessions": []})
+        block["sessions"].append({**session, "languageLabel": language})
+
+    return parse_server_state({
+        "props": {"pageProps": {"data": {"serverState": {
+            cinema_id: {"data": data, "arrangedSessions": list(arranged.values())}
+        }}}}
+    })
+
+
+def fetch_theatre_sessions(
+    theatre_url: str, date: str = ""
+) -> tuple[list[str], list[dict[str, Any]]]:
+    match = re.search(r"-CD(\d+)/?$", urllib.parse.urlsplit(theatre_url).path)
+    if not match:
+        raise ValueError(f"District cinema ID not found in {theatre_url}")
+    cinema_id = match.group(1)
+    params = {"meta": "1", "reqData": "1", "cinemaId": cinema_id}
+    if date:
+        params["date"] = date
+    return parse_api_sessions(fetch_api("v1/cinema/sessions", params), cinema_id)
+
+
+def fetch_directory_entries(directory_url: str) -> list[tuple[str, str]]:
+    match = re.fullmatch(r"/movies/cinemas-in-([a-z0-9-]+)/?", urllib.parse.urlsplit(directory_url).path)
+    if not match:
+        raise ValueError(f"Unsupported District cinema directory URL: {directory_url}")
+    payload = fetch_api("v3/cinemas", {"city": match.group(1)})
+    cinemas = (payload.get("data") or {}).get("cinemas")
+    if not isinstance(cinemas, list) or not cinemas:
+        raise ValueError("District API returned no cinema list; discovery could not be verified")
+    entries: list[tuple[str, str]] = []
+    seen_ids: set[str] = set()
+    for cinema in cinemas:
+        cinema_id = str(cinema.get("id") or "")
+        name = cinema.get("name") or cinema.get("label")
+        if not cinema_id.isdigit() or not isinstance(name, str) or not name.strip():
+            raise ValueError("District API returned a cinema without a valid ID or name")
+        if cinema_id not in seen_ids:
+            seen_ids.add(cinema_id)
+            slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+            entries.append((f"https://www.district.in/movies/{slug}-CD{cinema_id}", name.strip()))
+    log.info("Scanned %d cinemas in %s using District's cinema API", len(entries), match.group(1))
+    return entries
 
 
 def fetch_next_data(url: str, timeout: int = 20) -> dict[str, Any]:
@@ -112,6 +243,8 @@ def parse_server_state(next_data: dict[str, Any]) -> tuple[list[str], list[dict[
     """Extract available sessionDates and flat showtime records from __NEXT_DATA__."""
     page_props = next_data.get("props", {}).get("pageProps", {})
     server_state = page_props.get("data", {}).get("serverState", {})
+    if not isinstance(server_state, dict) or not server_state:
+        raise ValueError("District showtime data is missing; page structure may have changed")
 
     session_dates: list[str] = []
     shows: list[dict[str, Any]] = []
@@ -173,9 +306,8 @@ def with_fromdate(url: str, date_str: str) -> str:
 def fetch_all_theatre_shows(
     theatre_url: str, extra_dates: list[str]
 ) -> tuple[list[str], list[dict[str, Any]]]:
-    """Fetch base page plus any additional sessionDates or target_dates."""
-    base_data = fetch_next_data(theatre_url)
-    session_dates, shows = parse_server_state(base_data)
+    """Fetch current sessions and every listed or explicitly requested date."""
+    session_dates, shows = fetch_theatre_sessions(theatre_url)
 
     seen_sids = {s["sid"] for s in shows}
     already_loaded_dates = {s["date"] for s in shows if s["date"]}
@@ -187,9 +319,7 @@ def fetch_all_theatre_shows(
 
     for d in dates_to_fetch:
         time.sleep(0.35)
-        dated_url = with_fromdate(theatre_url, d)
-        dated_data = fetch_next_data(dated_url)
-        more_dates, more_shows = parse_server_state(dated_data)
+        more_dates, more_shows = fetch_theatre_sessions(theatre_url, d)
         for md in more_dates:
             if md not in session_dates:
                 session_dates.append(md)
@@ -229,6 +359,7 @@ def send_ntfy(
     tags: str = "ticket,rotating_light",
 ) -> None:
     """Send a push notification via ntfy."""
+    validate_ntfy_topic(topic)
     endpoint = f"{server.rstrip('/')}/{urllib.parse.quote(topic)}"
     headers = {
         "Title": title.encode("ascii", "ignore").decode("ascii") or "Ticket Alert",
@@ -275,6 +406,7 @@ def discover_theatres(
     ntfy_cfg: dict[str, Any],
     movie_keywords: list[str],
     list_current: bool = False,
+    errors: list[str] | None = None,
 ) -> list[dict[str, str]]:
     """Scan District city cinema directory pages for newly listed theatres."""
     discovered: list[dict[str, str]] = []
@@ -289,17 +421,21 @@ def discover_theatres(
 
     for dir_url, dir_rules in by_dir.items():
         try:
-            html = fetch_html(dir_url, timeout=25)
+            entries = fetch_directory_entries(dir_url)
         except Exception as exc:
             log.warning("Directory %s -> fetch error: %s", dir_url, exc)
+            if errors is None:
+                raise CheckCycleError(f"Directory {dir_url}: {exc}") from exc
+            errors.append(f"Directory {dir_url}: {exc}")
             continue
 
-        entries: list[tuple[str, str]] = []
-        seen_hrefs: set[str] = set()
-        for href, inner in CINEMA_LINK_RE.findall(html):
-            if href not in seen_hrefs:
-                seen_hrefs.add(href)
-                entries.append((href, extract_cinema_name(inner)))
+        if not entries:
+            message = f"Directory {dir_url}: no cinema links found; discovery could not be verified"
+            if errors is None:
+                raise CheckCycleError(message)
+            errors.append(message)
+            log.error(message)
+            continue
 
         for rule in dir_rules:
             rule_name = rule.get("name", "Discovered Theatre")
@@ -360,6 +496,9 @@ def discover_theatres(
                         log.info("Sent ntfy alert for newly listed theatre: %s", cname)
                     except Exception as exc:
                         log.error("Failed to send new-theatre alert for %s: %s", cname, exc)
+                        if errors is None:
+                            raise CheckCycleError(f"New-theatre notification for {cname}: {exc}") from exc
+                        errors.append(f"New-theatre notification for {cname}: {exc}")
 
     return discovered
 
@@ -376,6 +515,7 @@ def run_check_cycle(
     format_keywords = config.get("format_keywords", [])
     target_dates = config.get("target_dates", [])
     new_matches_count = 0
+    errors: list[str] = []
 
     theatres = list(config.get("theatres", []))
     known_urls = {t["url"] for t in theatres if t.get("url")}
@@ -387,6 +527,7 @@ def run_check_cycle(
         ntfy_cfg,
         movie_keywords,
         list_current=list_current,
+        errors=errors,
     )
     theatres.extend(discovered)
 
@@ -397,9 +538,11 @@ def run_check_cycle(
             session_dates, shows = fetch_all_theatre_shows(url, target_dates)
         except urllib.error.HTTPError as exc:
             log.warning("%s -> HTTP %s (%s)", name, exc.code, exc.reason)
+            errors.append(f"{name}: HTTP {exc.code} ({exc.reason})")
             continue
         except Exception as exc:
             log.warning("%s -> fetch error: %s", name, exc)
+            errors.append(f"{name}: {exc}")
             continue
 
         if list_current:
@@ -460,7 +603,10 @@ def run_check_cycle(
                 save_seen_state(state_path, seen)
             except Exception as exc:
                 log.error("Failed to send ntfy alert for %s: %s", name, exc)
+                errors.append(f"Ticket notification for {name}: {exc}")
 
+    if errors:
+        raise CheckCycleError("Check incomplete: " + "; ".join(errors))
     return new_matches_count
 
 
@@ -493,46 +639,56 @@ def main() -> int:
     state_path = (config_path.parent / config.get("state_file", "seen_shows.json")).resolve()
     ntfy_cfg = config["ntfy"]
 
+    if not args.list_current:
+        try:
+            validate_ntfy_topic(ntfy_cfg.get("topic", ""))
+        except ValueError as exc:
+            log.error("%s", exc)
+            return 1
+
     if args.test_notify:
         sample_url = config["theatres"][0]["url"] if config.get("theatres") else "https://www.district.in"
         send_ntfy(
             server=ntfy_cfg["server"],
             topic=ntfy_cfg["topic"],
-            title="Ticket Tracker Test Alert",
+            title="TICKETS OPEN - Ticket Tracker Test Alert",
             message=(
-                f"ntfy is connected! Watching for {config.get('movie_keywords')} "
+                "TICKETS OPEN - DUMMY ALARM TEST ONLY. No real ticket availability is being reported. "
+                f"Watching for {config.get('movie_keywords')} "
                 f"at {len(config.get('theatres', []))} theatre(s)."
             ),
             click_url=sample_url,
             priority=ntfy_cfg.get("priority", "urgent"),
             tags="white_check_mark,ticket",
         )
-        log.info("Test notification sent to %s/%s", ntfy_cfg["server"], ntfy_cfg["topic"])
+        log.info("Test notification accepted by ntfy")
         return 0
 
     seen = load_seen_state(state_path)
 
-    if args.list_current:
-        run_check_cycle(config, seen, state_path, list_current=True)
-        return 0
-
-    if args.once:
-        run_check_cycle(config, seen, state_path)
+    if args.list_current or args.once:
+        try:
+            run_check_cycle(config, seen, state_path, list_current=args.list_current)
+        except CheckCycleError as exc:
+            log.error("%s", exc)
+            return 1
         return 0
 
     base_interval = max(15, int(config.get("poll_interval_seconds", 45)))
     jitter = max(0, int(config.get("jitter_seconds", 10)))
 
     log.info(
-        "Started watching %s across %d theatre(s). ntfy topic: %s/%s",
+        "Started watching %s across %d theatre(s). Notification server: %s",
         config.get("movie_keywords"),
         len(config.get("theatres", [])),
         ntfy_cfg["server"],
-        ntfy_cfg["topic"],
     )
 
     while True:
-        run_check_cycle(config, seen, state_path)
+        try:
+            run_check_cycle(config, seen, state_path)
+        except CheckCycleError as exc:
+            log.error("%s; will retry next cycle", exc)
         sleep_for = base_interval + random.randint(-min(jitter, base_interval - 10), jitter)
         time.sleep(max(10, sleep_for))
 

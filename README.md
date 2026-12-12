@@ -2,6 +2,18 @@
 
 Tracks **V Celluloids V EPIQ (Sullurpeta)** on District (`district.in`) and sends instant push notifications to your phone via **ntfy** as soon as matching tickets open (default: `"doomsday"`).
 
+## Current GitHub tracker
+
+The Python tracker reads District's anonymous cinema APIs at `api.edition.in`, the same APIs used by its website. This avoids the HTTP 403 responses that GitHub runners receive from the public HTML pages. No additional Python packages or account login are required.
+
+It checks every listed show date, watches for PVR XB Mall / PVR Velachery naming variations, and excludes the existing Grand Mall. The current cron-job.org setup dispatches GitHub runs about every three minutes; the workflow also retains GitHub's five-minute schedule as a backup. Scheduling and runner delays can increase the interval.
+
+Failed fetches, missing API fields, and failed notifications now make the workflow fail instead of reporting success with no data. Successful notifications are saved even when another check fails, so the next run does not repeat those alerts. A missing `NTFY_TOPIC` secret also fails the check.
+
+To test the complete GitHub-to-phone path, open **Actions → District Ticket Tracker → Run workflow**, enable **test_notify**, and run it. The clearly labeled dummy alert includes `TICKETS OPEN` in both title and body so it exercises the real MacroDroid alarm trigger. Test alerts do not change the tracked show state.
+
+Run the regression checks locally with `python -m unittest discover -s tests -v`.
+
 Includes **three ways to run**:
 1. **Cloudflare Workers** — 24/7 every **1 minute**, free, no credit card, PC can be off.
 2. **GitHub Actions** — 24/7 every **5–15 minutes**, free, browser-only setup, PC can be off.
