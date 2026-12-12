@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import html as html_lib
 import json
 import logging
 import os
@@ -22,6 +23,11 @@ from typing import Any
 NEXT_DATA_RE = re.compile(
     r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.DOTALL
 )
+CINEMA_LINK_RE = re.compile(
+    r'<a[^>]+href="(https://www\.district\.in/movies/[^"]+-CD\d+)"[^>]*>(.*?)</a>',
+    re.DOTALL,
+)
+FIRST_SPAN_RE = re.compile(r"<span[^>]*>(.*?)</span>", re.DOTALL)
 
 DEFAULT_HEADERS = {
     "User-Agent": (
@@ -83,15 +89,19 @@ def save_seen_state(state_path: Path, seen: dict[str, dict[str, Any]]) -> None:
     tmp_path.replace(state_path)
 
 
-def fetch_next_data(url: str, timeout: int = 20) -> dict[str, Any]:
-    """Fetch a District cinema page and parse its embedded __NEXT_DATA__ JSON."""
+def fetch_html(url: str, timeout: int = 20) -> str:
+    """Fetch a page as UTF-8 HTML, transparently handling gzip encoding."""
     req = urllib.request.Request(url, headers=DEFAULT_HEADERS)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         raw = resp.read()
         if resp.headers.get("Content-Encoding", "").lower() == "gzip":
             raw = gzip.decompress(raw)
-        html = raw.decode("utf-8", errors="replace")
+        return raw.decode("utf-8", errors="replace")
 
+
+def fetch_next_data(url: str, timeout: int = 20) -> dict[str, Any]:
+    """Fetch a District cinema page and parse its embedded __NEXT_DATA__ JSON."""
+    html = fetch_html(url, timeout=timeout)
     match = NEXT_DATA_RE.search(html)
     if not match:
         raise ValueError(f"__NEXT_DATA__ script tag not found at {url}")
@@ -250,6 +260,107 @@ def format_show_line(show: dict[str, Any]) -> str:
     return f"• {show['date']} {show['time']}{tag_str}{avail}"
 
 
+def extract_cinema_name(anchor_html: str) -> str:
+    """Extract a clean cinema name from a District directory anchor tag."""
+    span_match = FIRST_SPAN_RE.search(anchor_html)
+    raw = span_match.group(1) if span_match else re.sub(r"<[^>]+>", " ", anchor_html)
+    return re.sub(r"\s+", " ", html_lib.unescape(raw)).strip()
+
+
+def discover_theatres(
+    rules: list[dict[str, Any]],
+    known_urls: set[str],
+    seen: dict[str, dict[str, Any]],
+    state_path: Path,
+    ntfy_cfg: dict[str, Any],
+    movie_keywords: list[str],
+    list_current: bool = False,
+) -> list[dict[str, str]]:
+    """Scan District city cinema directory pages for newly listed theatres."""
+    discovered: list[dict[str, str]] = []
+    if not rules:
+        return discovered
+
+    by_dir: dict[str, list[dict[str, Any]]] = {}
+    for rule in rules:
+        dir_url = rule.get("directory_url", "").strip()
+        if dir_url:
+            by_dir.setdefault(dir_url, []).append(rule)
+
+    for dir_url, dir_rules in by_dir.items():
+        try:
+            html = fetch_html(dir_url, timeout=25)
+        except Exception as exc:
+            log.warning("Directory %s -> fetch error: %s", dir_url, exc)
+            continue
+
+        entries: list[tuple[str, str]] = []
+        seen_hrefs: set[str] = set()
+        for href, inner in CINEMA_LINK_RE.findall(html):
+            if href not in seen_hrefs:
+                seen_hrefs.add(href)
+                entries.append((href, extract_cinema_name(inner)))
+
+        for rule in dir_rules:
+            rule_name = rule.get("name", "Discovered Theatre")
+            all_kws = [k.lower() for k in rule.get("match_all_keywords", []) if k]
+            any_kws = [k.lower() for k in rule.get("match_any_keywords", []) if k]
+            matches: list[tuple[str, str]] = []
+
+            for href, cname in entries:
+                hay = f"{href} {cname}".lower()
+                if all_kws and not all(k in hay for k in all_kws):
+                    continue
+                if any_kws and not any(k in hay for k in any_kws):
+                    continue
+                matches.append((href, cname))
+
+            if not matches:
+                if list_current:
+                    print(f"\n=== {rule_name} (Auto-Discovery) ===")
+                    print(f"  Not yet listed on {dir_url} ({len(entries)} cinemas scanned).")
+                else:
+                    log.info(
+                        "%s (auto-discovery): not yet listed on District (%d Chennai cinemas scanned)",
+                        rule_name,
+                        len(entries),
+                    )
+                continue
+
+            for href, cname in matches:
+                if href not in known_urls:
+                    known_urls.add(href)
+                    discovered.append({"name": cname, "url": href})
+
+                listed_key = f"theatre_listed|{href}"
+                if not list_current and rule.get("notify_when_listed") and listed_key not in seen:
+                    try:
+                        send_ntfy(
+                            server=ntfy_cfg["server"],
+                            topic=ntfy_cfg["topic"],
+                            title=f"NEW THEATRE LIVE: {cname}",
+                            message=(
+                                f"{cname} just went live on District!\n"
+                                f"Now tracking it automatically for {movie_keywords}.\n\n"
+                                f"Open: {href}"
+                            ),
+                            click_url=href,
+                            priority=ntfy_cfg.get("priority", "urgent"),
+                            tags="movie_camera,tada",
+                        )
+                        seen[listed_key] = {
+                            "theatre": cname,
+                            "url": href,
+                            "notified_at": datetime.now().isoformat(timespec="seconds"),
+                        }
+                        save_seen_state(state_path, seen)
+                        log.info("Sent ntfy alert for newly listed theatre: %s", cname)
+                    except Exception as exc:
+                        log.error("Failed to send new-theatre alert for %s: %s", cname, exc)
+
+    return discovered
+
+
 def run_check_cycle(
     config: dict[str, Any],
     seen: dict[str, dict[str, Any]],
@@ -263,7 +374,20 @@ def run_check_cycle(
     target_dates = config.get("target_dates", [])
     new_matches_count = 0
 
-    for theatre in config.get("theatres", []):
+    theatres = list(config.get("theatres", []))
+    known_urls = {t["url"] for t in theatres if t.get("url")}
+    discovered = discover_theatres(
+        config.get("theatre_discovery", []),
+        known_urls,
+        seen,
+        state_path,
+        ntfy_cfg,
+        movie_keywords,
+        list_current=list_current,
+    )
+    theatres.extend(discovered)
+
+    for theatre in theatres:
         name = theatre["name"]
         url = theatre["url"]
         try:
