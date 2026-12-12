@@ -23,14 +23,33 @@
       "name": "PVR Cinemas XB Mall (Velachery)",
       "directory_url": "https://www.district.in/movies/cinemas-in-chennai",
       "match_all_keywords": [
-        "xb"
+        "pvr"
       ],
       "match_any_keywords": [
-        "pvr",
+        "xb",
+        "x b",
+        "x-b",
         "velachery",
+        "madipakkam",
         "pxl",
-        "madipakkam"
+        "padmavathi"
       ],
+      "exclude_keywords": [
+        "grand mall",
+        "grand-mall"
+      ],
+      "notify_when_listed": true
+    },
+    {
+      "name": "XB Mall Cinema (Non-PVR Name Fallback)",
+      "directory_url": "https://www.district.in/movies/cinemas-in-chennai",
+      "match_all_keywords": [],
+      "match_any_keywords": [
+        "xb mall",
+        "xb-mall",
+        "x b mall"
+      ],
+      "exclude_keywords": [],
       "notify_when_listed": true
     }
   ]

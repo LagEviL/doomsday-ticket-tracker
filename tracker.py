@@ -305,6 +305,7 @@ def discover_theatres(
             rule_name = rule.get("name", "Discovered Theatre")
             all_kws = [k.lower() for k in rule.get("match_all_keywords", []) if k]
             any_kws = [k.lower() for k in rule.get("match_any_keywords", []) if k]
+            excl_kws = [k.lower() for k in rule.get("exclude_keywords", []) if k]
             matches: list[tuple[str, str]] = []
 
             for href, cname in entries:
@@ -312,6 +313,8 @@ def discover_theatres(
                 if all_kws and not all(k in hay for k in all_kws):
                     continue
                 if any_kws and not any(k in hay for k in any_kws):
+                    continue
+                if excl_kws and any(k in hay for k in excl_kws):
                     continue
                 matches.append((href, cname))
 
