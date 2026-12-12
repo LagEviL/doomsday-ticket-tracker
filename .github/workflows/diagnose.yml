@@ -1,0 +1,57 @@
+name: Diagnose tracker connectivity
+
+on:
+  push:
+    paths:
+      - .github/workflows/diagnose.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install curl_cffi==0.13.0
+      - name: Compare HTTP clients from the runner
+        run: |
+          python - <<'PY'
+          import json
+          import urllib.error
+          import urllib.request
+          from curl_cffi import requests
+          from tracker import DEFAULT_HEADERS, NEXT_DATA_RE, CINEMA_LINK_RE, parse_server_state
+          urls = [
+              "https://www.district.in/movies/v-celluloids-v-epiq-psr-nellore-sullurpeta-CD18460",
+              "https://www.district.in/movies/cinemas-in-chennai",
+          ]
+          for url in urls:
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url, headers=DEFAULT_HEADERS), timeout=20) as response:
+                      print("urllib", url, response.status)
+              except urllib.error.HTTPError as error:
+                  print("urllib", url, error.code, error.read(500).decode(errors="replace"))
+              except Exception as error:
+                  print("urllib", url, type(error).__name__, str(error))
+              try:
+                  response = requests.get(url, impersonate="chrome", timeout=25)
+                  print("browser-compatible", url, response.status_code, "bytes", len(response.content))
+                  response.raise_for_status()
+                  match = NEXT_DATA_RE.search(response.text)
+                  if match:
+                      dates, shows = parse_server_state(json.loads(match.group(1)))
+                      print("Parsed session dates:", dates, "shows:", len(shows))
+                  print("Parsed directory entries:", len(CINEMA_LINK_RE.findall(response.text)))
+              except Exception as error:
+                  print("browser-compatible", url, type(error).__name__, str(error))
+          PY
+      - name: Verify GitHub notification secret and delivery
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python tracker.py --test-notify
