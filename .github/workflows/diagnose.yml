@@ -11,11 +11,7 @@ permissions:
 
 jobs:
   diagnose:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     defaults:
       run:
         shell: bash
@@ -33,10 +29,10 @@ jobs:
           import urllib.request
           from tracker import DEFAULT_HEADERS, NEXT_DATA_RE, CINEMA_LINK_RE, parse_server_state
           urls = [
-              "https://www.district.in/movies/v-celluloids-v-epiq-psr-nellore-sullurpeta-CD18460",
-              "https://www.district.in/movies/cinemas-in-chennai",
-              "https://district.in/movies/cinemas-in-chennai",
-              "https://ticketnew.com/movies/sullurpeta/v-celluloids-v-epiq-psr-nellore-sullurpeta-c/18460",
+              "https://www.district.in/movies/_next/data/maWQwpX9D0sZCGX8ITLQA/v-celluloids-v-epiq-psr-nellore-sullurpeta-CD18460.json",
+              "https://www.district.in/movies/_next/data/maWQwpX9D0sZCGX8ITLQA/cinemas-in-chennai.json",
+              "https://www.district.in/movies",
+              "https://www.district.in/",
           ]
           for url in urls:
               try:
@@ -47,6 +43,12 @@ jobs:
                           raw = gzip.decompress(raw)
                       html = raw.decode(errors="replace")
                       print("FETCH", url, response.status, "bytes", len(raw))
+                      if html.lstrip().startswith("{"):
+                          data = json.loads(html)
+                          print("JSON page type:", data.get("pageProps", {}).get("type"))
+                          if data.get("pageProps", {}).get("type") == "cdp_page":
+                              dates, shows = parse_server_state({"props": data})
+                              print("Parsed JSON session dates:", dates, "shows:", len(shows))
                       match = NEXT_DATA_RE.search(html)
                       if match:
                           dates, shows = parse_server_state(json.loads(match.group(1)))
