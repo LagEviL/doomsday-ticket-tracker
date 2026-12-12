@@ -179,6 +179,54 @@ class TrackerTests(unittest.TestCase):
             self.assertEqual(tracker.run_check_cycle(self.config, {}, self.state_path), 0)
         notify.assert_not_called()
 
+    def test_sold_out_or_unopened_session_alerts_when_the_same_session_becomes_bookable(self):
+        dates, shows = self.shows()
+        unavailable = [{**shows[0], "avail": 0, "status_color": "D"}]
+        opened = [{**shows[0], "avail": 200, "status_color": "G"}]
+        seen = {}
+        with patch.object(tracker, "fetch_all_theatre_shows", side_effect=[
+            (dates, unavailable), (dates, opened), (dates, opened),
+        ]), patch.object(tracker, "send_ntfy") as notify:
+            self.assertEqual(tracker.run_check_cycle(self.config, seen, self.state_path), 0)
+            self.assertEqual(seen, {})
+            notify.assert_not_called()
+            self.assertEqual(tracker.run_check_cycle(self.config, seen, self.state_path), 1)
+            self.assertEqual(tracker.run_check_cycle(self.config, seen, self.state_path), 0)
+        notify.assert_called_once()
+
+    def test_unknown_availability_and_disabled_sessions_do_not_raise_ticket_alarm(self):
+        for show in [
+            {"avail": None}, {"avail": "unknown"}, {"avail": -1},
+            {"avail": 10, "booking_disabled": True}, {"avail": 10, "status_color": "D"},
+            {"avail": 10, "seat_status": "Sold Out"},
+        ]:
+            with self.subTest(show=show):
+                self.assertFalse(tracker.is_bookable(show))
+        self.assertTrue(tracker.is_bookable({"avail": None, "status_color": "G"}))
+        self.assertTrue(tracker.is_bookable({"avail": 10, "status_color": "R"}))
+
+    def test_both_targets_alert_on_doomsday_booking_opening_including_new_xb_mall(self):
+        with open("config.json", encoding="utf-8") as source:
+            config = json.load(source)
+        config["ntfy"] = self.config["ntfy"]
+        dates, shows = self.shows()
+        city = {"data": {"cinemas": [
+            {"id": 101, "name": "PVR Grand Mall, Velachery"},
+            {"id": 102, "name": "PVR Velachery, Chennai"},
+        ]}}
+        seen = {}
+        with patch.object(tracker, "fetch_api", return_value=city), \
+             patch.object(tracker, "fetch_all_theatre_shows", return_value=(dates, shows)), \
+             patch.object(tracker, "send_ntfy") as notify:
+            self.assertEqual(tracker.run_check_cycle(config, seen, self.state_path), 2)
+            self.assertEqual(tracker.run_check_cycle(config, seen, self.state_path), 0)
+        titles = [call.kwargs["title"] for call in notify.call_args_list]
+        self.assertEqual(len(titles), 3)
+        self.assertTrue(any("TICKETS OPEN:" in title and "V EPIQ" in title for title in titles))
+        self.assertTrue(any("TICKETS OPEN:" in title and "PVR Velachery" in title for title in titles))
+        self.assertTrue(any("NEW THEATRE LIVE:" in title for title in titles))
+        self.assertFalse(any("Grand Mall" in title for title in titles))
+
     def test_missing_secret_fails_before_any_network_check(self):
         self.config["ntfy"]["topic"] = "set-via-github-secret"
         with patch("sys.argv", ["tracker.py", "--once"]), \

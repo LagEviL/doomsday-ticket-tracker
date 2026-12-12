@@ -286,6 +286,8 @@ def parse_server_state(next_data: dict[str, Any]) -> tuple[list[str], list[dict[
                         "avail": session.get("avail"),
                         "total": session.get("total"),
                         "seat_status": session.get("seatStatus") or "",
+                        "status_color": session.get("statusColor") or "",
+                        "booking_disabled": session.get("disableClick") is True,
                     }
                 )
 
@@ -347,6 +349,24 @@ def matches_filters(
             return False
 
     return True
+
+
+def is_bookable(show: dict[str, Any]) -> bool:
+    """Require available seats or an open booking status before raising an alarm."""
+    if show.get("booking_disabled"):
+        return False
+    status = str(show.get("status_color") or "").upper()
+    if status and status not in {"G", "Y", "R"}:
+        return False
+    if str(show.get("seat_status") or "").lower() in {"sold out", "unavailable", "booking closed"}:
+        return False
+    available = show.get("avail")
+    if available is not None:
+        try:
+            return float(available) > 0
+        except (ValueError, TypeError):
+            return False
+    return status in {"G", "Y", "R"}
 
 
 def send_ntfy(
@@ -556,16 +576,18 @@ def run_check_cycle(
             continue
 
         matched = [s for s in shows if matches_filters(s, movie_keywords, format_keywords)]
+        bookable = [s for s in matched if is_bookable(s)]
         log.info(
-            "%s: %d total show(s) across dates %s, %d match(es)",
+            "%s: %d total show(s) across dates %s, %d match(es), %d bookable",
             name,
             len(shows),
             session_dates or "[]",
             len(matched),
+            len(bookable),
         )
 
         fresh_shows: list[dict[str, Any]] = []
-        for s in matched:
+        for s in bookable:
             unique_key = f"{url}|{s['sid']}"
             if unique_key not in seen:
                 fresh_shows.append(s)

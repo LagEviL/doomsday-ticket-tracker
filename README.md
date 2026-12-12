@@ -8,6 +8,8 @@ The Python tracker reads District's anonymous cinema APIs at `api.edition.in`, t
 
 It checks every listed show date, watches for PVR XB Mall / PVR Velachery naming variations, and excludes the existing Grand Mall. The current cron-job.org setup dispatches GitHub runs about every three minutes; the workflow also retains GitHub's five-minute schedule as a backup. Scheduling and runner delays can increase the interval.
 
+`TICKETS OPEN` requires a matching movie session with available seats or an open booking status. Sold-out, disabled, and unknown-availability sessions do not trigger the ticket alarm and are not marked as notified, so a listed session can still raise an alert when booking later opens. The separate `NEW THEATRE LIVE` alert means the matching theatre has appeared, and does not mean Doomsday tickets are available there yet.
+
 Failed fetches, missing API fields, and failed notifications now make the workflow fail instead of reporting success with no data. Successful notifications are saved even when another check fails, so the next run does not repeat those alerts. A missing `NTFY_TOPIC` secret also fails the check.
 
 To test the complete GitHub-to-phone path, open **Actions → District Ticket Tracker → Run workflow**, enable **test_notify**, and run it. The clearly labeled dummy alert includes `TICKETS OPEN` in both title and body so it exercises the real MacroDroid alarm trigger. Test alerts do not change the tracked show state.
