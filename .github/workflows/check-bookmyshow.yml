@@ -24,19 +24,13 @@ jobs:
           today = datetime.now(timezone(timedelta(hours=5, minutes=30)))
           for date in [today, today + timedelta(days=5)]:
               date_code = date.strftime("%Y%m%d")
-              url = f"https://in.bookmyshow.com/cinemas/chennai/rakki-cinemas-omr-kelambakkam/buytickets/rakk/{date_code}"
+              url = f"https://in.bookmyshow.com/api/v3/mobile/showtimes/byvenue?dateCode={date_code}&venueCode=RAKK&regionCode=CHEN&appCode=WEB"
               response = requests.get(url, impersonate="chrome", timeout=25)
               print("FETCH", date_code, response.status_code, "bytes", len(response.content))
               response.raise_for_status()
-              match = re.search(r"(?:window\\.)?__INITIAL_STATE__\\s*=\\s*", response.text)
-              if not match:
-                  raise ValueError("BookMyShow initial state is missing")
-              state, _ = json.JSONDecoder().raw_decode(response.text[match.end():])
-              queries = state.get("venueShowtimesFunctionalApi", {}).get("queries", {})
-              query = queries.get(f"getShowtimesByVenue-RAKK-{date_code}", {})
-              if query.get("status") != "fulfilled":
-                  raise ValueError("BookMyShow showtimes request failed")
-              data = query["data"]
-              print("DATE", date_code, "events", len(data.get("showDetailsTransformed", {}).get("Event", [])))
+              data = response.json()
+              if not isinstance(data.get("ShowDetails"), list):
+                  raise ValueError("BookMyShow showtime structure is missing")
+              print("DATE", date_code, "days", len(data["ShowDetails"]))
               print("DATES", [(d.get("DateCode"), d.get("isDisabled")) for d in data.get("ShowDatesArray", [])])
           PY
