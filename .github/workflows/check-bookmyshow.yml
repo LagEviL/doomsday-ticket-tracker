@@ -1,0 +1,42 @@
+name: Verify BookMyShow connectivity
+on:
+  push:
+    paths:
+      - .github/workflows/check-bookmyshow.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install curl_cffi==0.13.0
+      - name: Fetch and parse Rakki public BookMyShow listings
+        run: |
+          python - <<'PY'
+          import json, re
+          from datetime import datetime, timedelta, timezone
+          from curl_cffi import requests
+          today = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+          for date in [today, today + timedelta(days=5)]:
+              date_code = date.strftime("%Y%m%d")
+              url = f"https://in.bookmyshow.com/cinemas/chennai/rakki-cinemas-omr-kelambakkam/buytickets/rakk/{date_code}"
+              response = requests.get(url, impersonate="chrome", timeout=25)
+              print("FETCH", date_code, response.status_code, "bytes", len(response.content))
+              response.raise_for_status()
+              match = re.search(r"(?:window\\.)?__INITIAL_STATE__\\s*=\\s*", response.text)
+              if not match:
+                  raise ValueError("BookMyShow initial state is missing")
+              state, _ = json.JSONDecoder().raw_decode(response.text[match.end():])
+              queries = state.get("venueShowtimesFunctionalApi", {}).get("queries", {})
+              query = queries.get(f"getShowtimesByVenue-RAKK-{date_code}", {})
+              if query.get("status") != "fulfilled":
+                  raise ValueError("BookMyShow showtimes request failed")
+              data = query["data"]
+              print("DATE", date_code, "events", len(data.get("showDetailsTransformed", {}).get("Event", [])))
+              print("DATES", [(d.get("DateCode"), d.get("isDisabled")) for d in data.get("ShowDatesArray", [])])
+          PY
