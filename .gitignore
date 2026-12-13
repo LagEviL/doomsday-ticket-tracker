@@ -5,3 +5,4 @@ cloudflare-worker/.wrangler/
 .dev.vars
 .venv/
 .diagnostics/
+bms_seen.json

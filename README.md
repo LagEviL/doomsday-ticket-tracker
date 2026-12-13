@@ -1,6 +1,8 @@
 # District.in Ticket Tracker (`ntfy` Mobile Alerts)
 
-Tracks **V Celluloids V EPIQ (Sullurpeta)** and **Rakki Cinemas OMR (Kelambakkam)** on District (`district.in`), with automatic discovery for **PVR XB Mall / PVR Velachery**, and sends push notifications to your phone via **ntfy** when matching tickets become bookable (default: `"doomsday"`).
+Tracks **V Celluloids V EPIQ (Sullurpeta)** **Rakki Cinemas OMR (Kelambakkam)** and **Vettri Theatres RGB Laser (Chrompet)** on District (`district.in`), with automatic discovery for **PVR XB Mall / PVR Velachery**, and sends push notifications to your phone via **ntfy** when matching tickets become bookable (default: `"doomsday"`).
+
+A separate **BookMyShow checker** (`bms_tracker.py`) watches **Rakki Cinemas OMR**, **GK Cinemas (Porur)**, **SB Cinemas (Poonamallee)** and **Rohini Silver Screens (Koyambedu)**. It is independent of the District tracker (see [BookMyShow tracker](#bookmyshow-tracker)).
 
 ## Current GitHub tracker
 
@@ -15,6 +17,17 @@ Failed fetches, missing API fields, and failed notifications now make the workfl
 To test the complete GitHub-to-phone path, open **Actions → District Ticket Tracker → Run workflow**, enable **test_notify**, and run it. The clearly labeled dummy alert includes `TICKETS OPEN` in both title and body so it exercises the real MacroDroid alarm trigger. Test alerts do not change the tracked show state.
 
 Run the regression checks locally with `python -m unittest discover -s tests -v`.
+
+## Project layout
+
+| Path | Purpose |
+|---|---|
+| `tracker.py`, `config.json` | District tracker, state in `seen_shows.json` |
+| `bms_tracker.py`, `bms_config.json` | BookMyShow tracker, state in `bms_seen.json` (git-ignored) |
+| `.github/workflows/track.yml` | Scheduled District run on GitHub Actions |
+| `.github/workflows/check-bookmyshow.yml` | Manual connectivity check for BookMyShow from GitHub runners (Windows and macOS) |
+| `cloudflare-worker/` | Optional 1-minute Cloudflare Worker (single theatre) |
+| `tests/` | Unit tests for both trackers |
 
 Includes **three ways to run**:
 1. **Cloudflare Workers** — 24/7 every **1 minute**, free, no credit card, PC can be off.
@@ -80,4 +93,49 @@ The workflow in [.github/workflows/track.yml](.github/workflows/track.yml) runs 
 python tracker.py --test-notify   # Send a test alert to your phone
 python tracker.py --list-current  # Print all shows currently listed
 python tracker.py                 # Poll every ~45 seconds
+```
+
+### Local backup loop (District)
+
+To run a second, local copy alongside GitHub without clashing with the `seen_shows.json` that GitHub commits, use a config that points at a different, git-ignored state file (for example `.diagnostics/local_config.json` with `"state_file": "local_seen.json"`):
+
+```powershell
+$env:NTFY_TOPIC="<your-topic>"; python tracker.py --config .diagnostics/local_config.json
+```
+
+GitHub and the local loop track alerts separately, so one show can alert twice. The loop only runs while the PC is on, awake and online (set Windows sleep to "Never" when plugged in).
+
+---
+
+## BookMyShow tracker
+
+`bms_tracker.py` checks BookMyShow's public showtime API (`/api/v3/mobile/showtimes/byvenue`) for each venue in `bms_config.json`, across every date BookMyShow currently has open.
+
+- **Venues:** Rakki `RAKK`, GK Cinemas Porur `GKCP`, SB Cinemas Poonamallee `SBTR`, Rohini Koyambedu `RSSC`. To add a venue, copy the code from its BookMyShow URL (`.../buytickets/<CODE>/<date>`) into `venues`.
+- **Matching:** movie title contains a `movie_keywords` entry (default `doomsday`), any language.
+- **Bookable:** the show's status is available or fast filling and it has not passed its booking cutoff. Sold-out or closed shows are not marked as notified, so they can still alert if booking opens later.
+- **Alerts:** same ntfy topic, titled `TICKETS OPEN: <movie> @ <venue> (BookMyShow)`, so the same MacroDroid trigger works. One alert per show.
+- **Failures:** a failed venue fetch or notification is logged, retried next cycle, and does not affect other venues or the District tracker.
+- **Independent of District:** separate config, state file and process. It only reuses the ntfy sender from `tracker.py`.
+
+```powershell
+pip install curl_cffi==0.13.0           # needed to get past BookMyShow's bot checks
+python bms_tracker.py --list-current   # Print current shows at each venue
+$env:NTFY_TOPIC="<your-topic>"; python bms_tracker.py   # Poll about every 60 seconds
+```
+
+**Limitations:** it currently runs locally only. BookMyShow blocks ordinary scripts and the standard GitHub Ubuntu runner may be blocked, so it is not part of the scheduled GitHub workflow. The API is undocumented and could change or start blocking requests.
+
+---
+
+## Phone alarm (MacroDroid)
+
+Alerts arrive through the `ntfy` app. To sound an alarm, create a MacroDroid macro with a **Notification Received** trigger for the ntfy app and match text from the notification **body** (for example `Doomsday` or `TICKETS OPEN`). Title-only matching may not fire. Give MacroDroid notification access and unrestricted battery use, and set the sound action to the alarm volume stream.
+
+---
+
+## Tests
+
+```powershell
+python -m unittest discover -s tests -v
 ```

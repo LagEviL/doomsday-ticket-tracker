@@ -218,12 +218,13 @@ class TrackerTests(unittest.TestCase):
         with patch.object(tracker, "fetch_api", return_value=city), \
              patch.object(tracker, "fetch_all_theatre_shows", return_value=(dates, shows)), \
              patch.object(tracker, "send_ntfy") as notify:
-            self.assertEqual(tracker.run_check_cycle(config, seen, self.state_path), 3)
+            self.assertEqual(tracker.run_check_cycle(config, seen, self.state_path), 4)
             self.assertEqual(tracker.run_check_cycle(config, seen, self.state_path), 0)
         titles = [call.kwargs["title"] for call in notify.call_args_list]
-        self.assertEqual(len(titles), 4)
+        self.assertEqual(len(titles), 5)
         self.assertTrue(any("TICKETS OPEN:" in title and "V EPIQ" in title for title in titles))
         self.assertTrue(any("TICKETS OPEN:" in title and "Rakki" in title for title in titles))
+        self.assertTrue(any("TICKETS OPEN:" in title and "Vettri" in title for title in titles))
         self.assertTrue(any("TICKETS OPEN:" in title and "PVR Velachery" in title for title in titles))
         self.assertTrue(any("NEW THEATRE LIVE:" in title for title in titles))
         self.assertFalse(any("Grand Mall" in title for title in titles))

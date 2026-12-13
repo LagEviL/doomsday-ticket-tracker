@@ -1,0 +1,34 @@
+{
+  "ntfy": {
+    "server": "https://ntfy.sh",
+    "topic": "set-via-env-NTFY_TOPIC",
+    "priority": "urgent"
+  },
+  "movie_keywords": ["doomsday"],
+  "region_code": "CHEN",
+  "poll_interval_seconds": 60,
+  "jitter_seconds": 10,
+  "state_file": "bms_seen.json",
+  "venues": [
+    {
+      "name": "Rakki Cinemas OMR (Kelambakkam)",
+      "code": "RAKK",
+      "url": "https://in.bookmyshow.com/cinemas/chennai/rakki-cinemas-omr-kelambakkam/buytickets/RAKK/"
+    },
+    {
+      "name": "GK Cinemas RGB + Laser (Porur)",
+      "code": "GKCP",
+      "url": "https://in.bookmyshow.com/cinemas/chen/gk-cinemas-rgb-laser-srl-4d-porur/buytickets/GKCP/"
+    },
+    {
+      "name": "SB Cinemas (Poonamallee)",
+      "code": "SBTR",
+      "url": "https://in.bookmyshow.com/cinemas/chennai/sb-cinemas-sri-bhagavathi-4k-atmos-poonamallee/buytickets/SBTR/"
+    },
+    {
+      "name": "Rohini Silver Screens (Koyambedu)",
+      "code": "RSSC",
+      "url": "https://in.bookmyshow.com/cinemas/chennai/rohini-silver-screens-koyambedu/buytickets/RSSC/"
+    }
+  ]
+}
