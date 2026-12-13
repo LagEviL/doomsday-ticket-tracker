@@ -1,6 +1,6 @@
 # District.in Ticket Tracker (`ntfy` Mobile Alerts)
 
-Tracks **V Celluloids V EPIQ (Sullurpeta)** on District (`district.in`) and sends instant push notifications to your phone via **ntfy** as soon as matching tickets open (default: `"doomsday"`).
+Tracks **V Celluloids V EPIQ (Sullurpeta)** and **Rakki Cinemas OMR (Kelambakkam)** on District (`district.in`), with automatic discovery for **PVR XB Mall / PVR Velachery**, and sends push notifications to your phone via **ntfy** when matching tickets become bookable (default: `"doomsday"`).
 
 ## Current GitHub tracker
 
