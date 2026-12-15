@@ -270,5 +270,53 @@
     "time": "12:01 AM",
     "premium": "VETTRI",
     "notified_at": "2026-12-15T05:45:52"
+  },
+  "https://www.district.in/movies/vettri-theatres-rgb-laser-chrompet-chennai-CD4891|35475__1797554100__13__6551": {
+    "theatre": "Vettri Theatres RGB Laser (Chrompet)",
+    "movie": "Avengers: Doomsday",
+    "date": "2026-12-18",
+    "time": "06:05 AM",
+    "premium": "RAKESH VOLT LED",
+    "notified_at": "2026-12-15T11:01:24"
+  },
+  "https://www.district.in/movies/vettri-theatres-rgb-laser-chrompet-chennai-CD4891|35478__1797554400__14__6556": {
+    "theatre": "Vettri Theatres RGB Laser (Chrompet)",
+    "movie": "Avengers: Doomsday",
+    "date": "2026-12-18",
+    "time": "06:10 AM",
+    "premium": "KRISH",
+    "notified_at": "2026-12-15T11:01:24"
+  },
+  "https://www.district.in/movies/vettri-theatres-rgb-laser-chrompet-chennai-CD4891|35478__1797567300__14__6557": {
+    "theatre": "Vettri Theatres RGB Laser (Chrompet)",
+    "movie": "Avengers: Doomsday",
+    "date": "2026-12-18",
+    "time": "09:45 AM",
+    "premium": "KRISH",
+    "notified_at": "2026-12-15T11:01:24"
+  },
+  "https://www.district.in/movies/vettri-theatres-rgb-laser-chrompet-chennai-CD4891|35476__1797579900__14__6558": {
+    "theatre": "Vettri Theatres RGB Laser (Chrompet)",
+    "movie": "Avengers: Doomsday",
+    "date": "2026-12-18",
+    "time": "01:15 PM",
+    "premium": "KRISH",
+    "notified_at": "2026-12-15T11:01:24"
+  },
+  "https://www.district.in/movies/vettri-theatres-rgb-laser-chrompet-chennai-CD4891|35478__1797592500__13__6563": {
+    "theatre": "Vettri Theatres RGB Laser (Chrompet)",
+    "movie": "Avengers: Doomsday",
+    "date": "2026-12-18",
+    "time": "04:45 PM",
+    "premium": "RAKESH VOLT LED",
+    "notified_at": "2026-12-15T11:01:24"
+  },
+  "https://www.district.in/movies/vettri-theatres-rgb-laser-chrompet-chennai-CD4891|35476__1797618300__14__6561": {
+    "theatre": "Vettri Theatres RGB Laser (Chrompet)",
+    "movie": "Avengers: Doomsday",
+    "date": "2026-12-18",
+    "time": "11:55 PM",
+    "premium": "KRISH",
+    "notified_at": "2026-12-15T11:01:24"
   }
 }
