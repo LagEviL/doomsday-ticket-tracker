@@ -390,5 +390,29 @@
     "time": "09:45 AM",
     "premium": "RAKESH VOLT LED",
     "notified_at": "2026-12-15T19:09:27"
+  },
+  "https://www.district.in/movies/vettri-theatres-rgb-laser-chrompet-chennai-CD4891|35495__1797554100__13__6551": {
+    "theatre": "Vettri Theatres RGB Laser (Chrompet)",
+    "movie": "Avengers: Doomsday",
+    "date": "2026-12-18",
+    "time": "06:05 AM",
+    "premium": "RAKESH VOLT LED",
+    "notified_at": "2026-12-16T15:09:24"
+  },
+  "https://www.district.in/movies/vettri-theatres-rgb-laser-chrompet-chennai-CD4891|35495__1797640500__13__6571": {
+    "theatre": "Vettri Theatres RGB Laser (Chrompet)",
+    "movie": "Avengers: Doomsday",
+    "date": "2026-12-19",
+    "time": "06:05 AM",
+    "premium": "RAKESH VOLT LED",
+    "notified_at": "2026-12-16T15:09:24"
+  },
+  "https://www.district.in/movies/vettri-theatres-rgb-laser-chrompet-chennai-CD4891|35495__1797726900__13__6578": {
+    "theatre": "Vettri Theatres RGB Laser (Chrompet)",
+    "movie": "Avengers: Doomsday",
+    "date": "2026-12-20",
+    "time": "06:05 AM",
+    "premium": "RAKESH VOLT LED",
+    "notified_at": "2026-12-16T15:09:24"
   }
 }
